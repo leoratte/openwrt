@@ -1,0 +1,120 @@
+--- a/drivers/net/dsa/mt7530.h
++++ b/drivers/net/dsa/mt7530.h
+@@ -594,6 +594,8 @@
+ /* Register for TOP signal control */
+ #define MT7530_TOP_SIG_CTRL		0x7808
+ #define  TOP_SIG_CTRL_NORMAL		(BIT(17) | BIT(16))
++#define  MT7531_SMI_ADDR_MASK		0x7c
++#define  MT7531_SMI_ADDR_S		2
+ 
+ #define MT7531_TOP_SIG_SR		0x780c
+ #define  PAD_DUAL_SGMII_EN		BIT(1)
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -544,12 +544,22 @@
+ }
+ 
+ static int
++mt7531_phy_addr(struct mt7530_priv *priv, int port)
++{
++	if (port < MT7530_NUM_PHYS)
++		port = (MT753X_CTRL_PHY_ADDR(priv->mdiodev->addr) + port) & 0x1f;
++
++	return port;
++}
++
++static int
+ mt7531_ind_c45_phy_read(struct mt7530_priv *priv, int port, int devad,
+ 			int regnum)
+ {
+ 	u32 reg, val;
+ 	int ret;
+ 
++	port = mt7531_phy_addr(priv, port);
+ 	mt7530_mutex_lock(priv);
+ 
+ 	ret = regmap_read_poll_timeout(priv->regmap, MT7531_PHY_IAC, val,
+@@ -599,6 +609,7 @@
+ 	u32 val, reg;
+ 	int ret;
+ 
++	port = mt7531_phy_addr(priv, port);
+ 	mt7530_mutex_lock(priv);
+ 
+ 	ret = regmap_read_poll_timeout(priv->regmap, MT7531_PHY_IAC, val,
+@@ -646,6 +657,7 @@
+ 	int ret;
+ 	u32 val;
+ 
++	port = mt7531_phy_addr(priv, port);
+ 	mt7530_mutex_lock(priv);
+ 
+ 	ret = regmap_read_poll_timeout(priv->regmap, MT7531_PHY_IAC, val,
+@@ -683,6 +695,7 @@
+ 	int ret;
+ 	u32 reg;
+ 
++	port = mt7531_phy_addr(priv, port);
+ 	mt7530_mutex_lock(priv);
+ 
+ 	ret = regmap_read_poll_timeout(priv->regmap, MT7531_PHY_IAC, reg,
+@@ -2701,14 +2714,41 @@
+ 	return mt7530_setup_vlan0(priv);
+ }
+ 
++static void
++mt7531_set_smi_addr(struct mt7530_priv *priv, u32 addr)
++{
++	u32 old = priv->mdiodev->addr;
++
++	/*
++	 * The switch comes out of reset at SMI address 0x1f. Program
++	 * TOP_SIG_CTRL through that address, then switch over.
++	 */
++	priv->mdiodev->addr = 0x1f;
++	mt7530_rmw(priv, MT7530_TOP_SIG_CTRL, MT7531_SMI_ADDR_MASK,
++		   (addr << MT7531_SMI_ADDR_S) & MT7531_SMI_ADDR_MASK);
++	priv->mdiodev->addr = old;
++}
++
+ static int
+ mt7531_setup(struct dsa_switch *ds)
+ {
+ 	struct mt7530_priv *priv = ds->priv;
++	struct device_node *np = priv->dev->of_node;
+ 	struct mt7530_dummy_poll p;
+-	u32 val, id;
++	u32 val, id, smi_addr = 0;
++	bool set_smi_addr;
+ 	int ret, i;
+ 
++	set_smi_addr = !of_property_read_u32(np, "mediatek,smi-addr",
++					     &smi_addr);
++
++	/*
++	 * Keep using the reset SMI address for the early register accesses.
++	 * The board-requested address is programmed after the internal reset.
++	 */
++	if (set_smi_addr)
++		priv->mdiodev->addr = 0x1f;
++
+ 	/* Reset whole chip through gpio pin or memory-mapped registers for
+ 	 * different type of hardware
+ 	 */
+@@ -2752,6 +2792,16 @@
+ 	/* Reset the switch through internal reset */
+ 	mt7530_write(priv, MT7530_SYS_CTRL, SYS_CTRL_SW_RST | SYS_CTRL_REG_RST);
+ 
++	if (set_smi_addr) {
++		/*
++		 * The internal reset puts the SMI address back to 0x1f.
++		 * Program the board-requested address before using it.
++		 */
++		usleep_range(10000, 20000);
++		mt7531_set_smi_addr(priv, smi_addr);
++		priv->mdiodev->addr = smi_addr;
++	}
++
+ 	if (!priv->p5_sgmii) {
+ 		mt7531_pll_setup(priv);
+ 	} else {
