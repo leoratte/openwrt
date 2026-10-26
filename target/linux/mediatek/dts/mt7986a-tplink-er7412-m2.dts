@@ -77,18 +77,6 @@
 &eth {
 	status = "okay";
 
-	gmac0: mac@0 {
-		compatible = "mediatek,eth-mac";
-		reg = <0>;
-		phy-mode = "2500base-x";
-
-		fixed-link {
-			speed = <2500>;
-			full-duplex;
-			pause;
-		};
-	};
-
 	gmac1: mac@1 {
 		compatible = "mediatek,eth-mac";
 		reg = <1>;
@@ -121,17 +109,6 @@
 		realtek,aldps-enable;
 	};
 
-	switch0: switch@7 {
-		compatible = "mediatek,mt7531";
-		reg = <7>;
-		dsa,member = <0 0>;
-		reset-gpios = <&pio 5 GPIO_ACTIVE_HIGH>;
-		interrupt-controller;
-		#interrupt-cells = <1>;
-		interrupt-parent = <&pio>;
-		interrupts = <66 IRQ_TYPE_LEVEL_HIGH>;
-	};
-
 	switch1: switch@1f {
 		compatible = "mediatek,mt7531";
 		reg = <31>;
@@ -141,57 +118,6 @@
 		#interrupt-cells = <1>;
 		interrupt-parent = <&pio>;
 		interrupts = <23 IRQ_TYPE_LEVEL_HIGH>;
-	};
-};
-
-&switch0 {
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		port@0 {
-			reg = <0>;
-			label = "port3";
-		};
-
-		port@1 {
-			reg = <1>;
-			label = "port4";
-		};
-
-		port@2 {
-			reg = <2>;
-			label = "port5";
-		};
-
-		port@3 {
-			reg = <3>;
-			label = "port6";
-		};
-
-		port@4 {
-			reg = <4>;
-			label = "port7";
-		};
-
-		port@5 {
-			reg = <5>;
-			label = "port1";
-			phy-handle = <&phy1>;
-			phy-mode = "2500base-x";
-		};
-
-		port@6 {
-			reg = <6>;
-			ethernet = <&gmac0>;
-			phy-mode = "2500base-x";
-
-			fixed-link {
-				speed = <2500>;
-				full-duplex;
-				pause;
-			};
-		};
 	};
 };
 
