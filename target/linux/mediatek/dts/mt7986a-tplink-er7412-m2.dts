@@ -112,7 +112,18 @@
 		realtek,aldps-enable;
 	};
 
+	phy4: phy@4 {
+		compatible = "ethernet-phy-id001c.c916";
+		reg = <4>;
+	};
+
+	phy5: phy@5 {
+		compatible = "ethernet-phy-id001c.c916";
+		reg = <5>;
+	};
+
 	switch1: switch@1f {
+	//	status = "disabled";
 		compatible = "mediatek,mt7531";
 		reg = <31>;
 		dsa,member = <1 0>;
@@ -147,11 +158,13 @@
 		port@3 {
 			reg = <3>;
 			label = "port11";
+			phy-handle = <&phy4>;
 		};
 
 		port@4 {
 			reg = <4>;
 			label = "port12";
+			phy-handle = <&phy5>;
 		};
 
 		port@5 {
