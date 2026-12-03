@@ -92,6 +92,9 @@
 	mdio: mdio-bus {
 		#address-cells = <1>;
 		#size-cells = <0>;
+
+		reset-delay-us = <1500000>;
+		reset-post-delay-us = <1000000>;
 	};
 
 };
