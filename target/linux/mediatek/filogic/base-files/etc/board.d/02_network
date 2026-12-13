@@ -437,6 +437,11 @@ mediatek_setup_macs()
 	yuncore,ax835)
 		label_mac=$(mtd_get_mac_binary "Factory" 0x4)
 		;;
+	tplink,er7412-m2)
+		lan_mac=$(mtd_get_mac_binary "Factory" 0x2A)
+		wan_mac=$(mtd_get_mac_binary "Factory" 0x24)
+		label_mac=$lan_mac
+		;;
 	esac
 
 	[ -n "$lan_mac" ] && ucidef_set_interface_macaddr "lan" $lan_mac

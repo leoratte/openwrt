@@ -89,6 +89,10 @@
 		reg = <0>;
 		phy-mode = "2500base-x";
 
+		/* eth0 carries the WAN port (port1) plus LAN ports */
+		nvmem-cells = <&macaddr_wan>;
+		nvmem-cell-names = "mac-address";
+
 		fixed-link {
 			speed = <2500>;
 			full-duplex;
@@ -100,6 +104,10 @@
 		compatible = "mediatek,eth-mac";
 		reg = <1>;
 		phy-mode = "2500base-x";
+
+		/* eth1 only carries LAN ports */
+		nvmem-cells = <&macaddr_lan>;
+		nvmem-cell-names = "mac-address";
 
 		fixed-link {
 			speed = <2500>;
@@ -339,6 +347,21 @@
 				label = "Factory";
 				reg = <0x0180000 0x0200000>;
 				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					/* TP-Link/MediaTek factory data layout */
+					macaddr_wan: macaddr@24 {
+						reg = <0x24 0x6>;
+					};
+
+					macaddr_lan: macaddr@2a {
+						reg = <0x2a 0x6>;
+					};
+				};
 			};
 
 			partition@380000 {
