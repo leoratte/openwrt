@@ -1,0 +1,45 @@
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -1843,6 +1843,33 @@
+ 	return ret;
+ }
+ 
++static void rtl8221b_er7412_led_copy(struct phy_device *phydev)
++{
++	struct phy_device *src;
++	int v1g, v25;
++
++	/*
++	 * Port 1 keeps its reset-default LED configuration, but port 2 uses
++	 * a different LED pin for the 1G/100M LED. Copy the working port 1
++	 * LED modes over to port 2.
++	 */
++	if (!of_machine_is_compatible("tplink,er7412-m2") ||
++	    phydev->phy_id != RTL_8221B_VB_CG || phydev->mdio.addr != 2)
++		return;
++
++	src = mdiobus_get_phy(phydev->mdio.bus, 1);
++	if (!src || !src->drv)
++		return;
++
++	v1g = phy_read_mmd(src, MDIO_MMD_VEND2, RTL822X_VND2_LED(1));
++	v25 = phy_read_mmd(src, MDIO_MMD_VEND2, RTL822X_VND2_LED(2));
++	if (v1g < 0 || v25 < 0)
++		return;
++
++	phy_write_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LED(0), v1g);
++	phy_write_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LED(2), v25);
++}
++
+ static int rtl822x_probe(struct phy_device *phydev)
+ {
+ 	struct device *dev = &phydev->mdio.dev;
+@@ -1857,6 +1884,8 @@
+ 
+ 	phydev->priv = priv;
+ 
++	rtl8221b_er7412_led_copy(phydev);
++
+ 	if (IS_ENABLED(CONFIG_REALTEK_PHY_HWMON) &&
+ 	    phydev->phy_id != RTL_GENERIC_PHYID)
+ 		return rtl822x_hwmon_init(phydev);
