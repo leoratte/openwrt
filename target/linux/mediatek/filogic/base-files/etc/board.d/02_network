@@ -252,6 +252,9 @@ mediatek_setup_interfaces()
 	tenda,be12-pro)
 		ucidef_set_interfaces_lan_wan "lan3 lan4 lan5 eth1" eth2
 		;;
+	tplink,er707-m2)
+		ucidef_set_interfaces_lan_wan "port2 port3 port4 port5 port6 port7" "port1"
+		;;
 	tplink,fr365-v1)
 		ucidef_set_interfaces_lan_wan "port1 port3 port4 port5 port6" "port2"
 		;;
@@ -413,6 +416,10 @@ mediatek_setup_macs()
 	tplink,f65-v1)
 		label_mac=$(get_mac_binary "/tmp/factory/default-mac" 0)
 		lan_mac=$label_mac
+		;;
+	tplink,er707-m2)
+		lan_mac=$(strings /dev/mtd12 | grep 'option macaddr' | awk -F"'" '{print $2}')
+		wan_mac="$(macaddr_add $lan_mac 1)"
 		;;
 	tplink,ex820v)
 		lan_mac=$(mtd_get_mac_ascii u-boot-env flashmac)
