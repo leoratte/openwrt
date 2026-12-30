@@ -1,0 +1,183 @@
+net: phy: realtek: honour the configured LED polarity on RTL8221B
+
+The LED support added for the generic PHY LED framework in this kernel
+always clears the polarity bit in LCR7 once hardware control is set up,
+and led_brightness_set() reuses that same bit as the manual on/off level.
+Boards that wire an LED active-low therefore show the inverse of the
+requested state, and the polarity handed over by the device tree
+(active-low in the leds subnode) is silently dropped.
+
+The RTL8261x part of the driver already solved this by keeping the
+configured polarity in struct rtl8261x_priv and restoring it whenever
+hardware control is programmed.  Do the same for the RTL8221B family:
+
+ - add led_active_low to struct rtl822x_priv,
+ - add rtl822xb_led_polarity_set() so of_phy_led() can apply the DT
+   polarity (without it, a node carrying active-low fails with -EINVAL
+   and phy_probe() bails out),
+ - take the polarity into account in rtl822xb_led_brightness_set(),
+ - restore the configured polarity instead of resetting it in
+   rtl822xb_led_hw_control_set().
+
+Boards without a polarity property are unaffected: the bit stays 0 and
+the register writes are identical to the previous behaviour.
+
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -369,7 +369,12 @@
+ };
+ 
+ struct rtl822x_priv {
+ 	bool enable_aldps;
++	/* Same as for the RTL8261x family: the polarity configured via the
++	 * device tree must survive led_hw_control_set(), which otherwise
++	 * resets LCR7 to the default polarity.
++	 */
++	u8 led_active_low;
+ };
+ 
+ static int rtl821x_read_page(struct phy_device *phydev)
+@@ -2285,35 +2290,72 @@
+ 	return 0;
+ }
+ 
+-static int rtl822xb_led_brightness_set(struct phy_device *phydev, u8 index,
+-				       enum led_brightness value)
+-{
+-	int ret;
+-
+-	if (index >= RTL8211x_LED_COUNT)
+-		return -EINVAL;
+-
+-	/* clear HW LED setup */
+-	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2,
+-			    RTL822X_VND2_LED(index), 0);
+-	if (ret < 0)
+-		return ret;
+-
+-	/* clear HW LED blink */
+-	ret = phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR6,
+-				 RTL822X_VND2_LED_ACT(index));
+-	if (ret < 0)
+-		return ret;
+-
+-	if (value != LED_OFF)
+-		return phy_set_bits_mmd(phydev, MDIO_MMD_VEND2,
+-					RTL822X_VND2_LCR7,
+-					RTL822X_VND2_LED_POLAR(index));
+-	else
+-		return phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2,
+-					  RTL822X_VND2_LCR7,
+-					  RTL822X_VND2_LED_POLAR(index));
+-}
++static int rtl822xb_led_brightness_set(struct phy_device *phydev, u8 index,
++				       enum led_brightness value)
++{
++	struct rtl822x_priv *priv = phydev->priv;
++	u16 lcr7 = 0;
++	bool active_low, on;
++	int ret;
++
++	if (index >= RTL8211x_LED_COUNT)
++		return -EINVAL;
++
++	/* clear HW LED setup */
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2,
++			    RTL822X_VND2_LED(index), 0);
++	if (ret < 0)
++		return ret;
++
++	/* clear HW LED blink */
++	ret = phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR6,
++				 RTL822X_VND2_LED_ACT(index));
++	if (ret < 0)
++		return ret;
++
++	/* With no link condition selected the output sits at its idle
++	 * level, so inverting the polarity turns the LED on.
++	 */
++	active_low = priv->led_active_low & BIT(index);
++	on = value != LED_OFF;
++	if (on != active_low)
++		lcr7 |= RTL822X_VND2_LED_POLAR(index);
++
++	return phy_modify_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR7,
++			      RTL822X_VND2_LED_POLAR(index), lcr7);
++}
++
++static int rtl822xb_led_polarity_set(struct phy_device *phydev, int index,
++				     unsigned long modes)
++{
++	struct rtl822x_priv *priv = phydev->priv;
++	bool active_low = false;
++	u32 mode;
++
++	if (index >= RTL8211x_LED_COUNT)
++		return -EINVAL;
++
++	for_each_set_bit(mode, &modes, __PHY_LED_MODES_NUM) {
++		switch (mode) {
++		case PHY_LED_ACTIVE_LOW:
++			active_low = true;
++			break;
++		case PHY_LED_ACTIVE_HIGH:
++			break;
++		default:
++			return -EINVAL;
++		}
++	}
++
++	if (active_low)
++		priv->led_active_low |= BIT(index);
++	else
++		priv->led_active_low &= ~BIT(index);
++
++	return phy_modify_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR7,
++			      RTL822X_VND2_LED_POLAR(index),
++			      active_low ? RTL822X_VND2_LED_POLAR(index) : 0);
++}
+ 
+ static int rtl8261x_led_hw_is_supported(struct phy_device *phydev, u8 index,
+ 					unsigned long rules)
+@@ -2597,6 +2639,7 @@
+ static int rtl822xb_led_hw_control_set(struct phy_device *phydev, u8 index,
+ 				       unsigned long rules)
+ {
++	struct rtl822x_priv *priv = phydev->priv;
+ 	u16 val = 0;
+ 	bool act;
+ 	int ret;
+@@ -2634,9 +2677,14 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	/* Reset polarity to default */
+-	return phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR7,
+-				  RTL822X_VND2_LED_POLAR(index));
++	/* Restore the polarity configured via device tree instead of
++	 * resetting it, otherwise a LED wired active-low ends up showing
++	 * the inverse of the link state.
++	 */
++	return phy_modify_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_LCR7,
++			      RTL822X_VND2_LED_POLAR(index),
++			      priv->led_active_low & BIT(index) ?
++			      RTL822X_VND2_LED_POLAR(index) : 0);
+ }
+ 
+ static int rtl8224_cable_test_start(struct phy_device *phydev)
+@@ -4028,6 +4076,7 @@
+ 		.led_hw_is_supported = rtl822xb_led_hw_is_supported,
+ 		.led_hw_control_get = rtl822xb_led_hw_control_get,
+ 		.led_hw_control_set = rtl822xb_led_hw_control_set,
++		.led_polarity_set = rtl822xb_led_polarity_set,
+ 	}, {
+ 		.match_phy_device = rtl8221b_vm_cg_match_phy_device,
+ 		.name		= "RTL8221B-VM-CG 2.5Gbps PHY",
+@@ -4052,6 +4101,7 @@
+ 		.led_hw_is_supported = rtl822xb_led_hw_is_supported,
+ 		.led_hw_control_get = rtl822xb_led_hw_control_get,
+ 		.led_hw_control_set = rtl822xb_led_hw_control_set,
++		.led_polarity_set = rtl822xb_led_polarity_set,
+ 	}, {
+ 		.match_phy_device = rtl8251be_c45_match_phy_device,
+ 		.name		= "RTL8251BE 5Gbps PHY",
